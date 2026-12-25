@@ -173,9 +173,15 @@ imag(A::UpperTriangular) = UpperTriangular(imag(A.data))
 imag(A::LowerTriangular) = LowerTriangular(imag(A.data))
 imag(A::UpperTriangular{<:Any,<:StridedMaybeAdjOrTransMat}) = imag.(A)
 imag(A::LowerTriangular{<:Any,<:StridedMaybeAdjOrTransMat}) = imag.(A)
+# If inference gives up, keep the element type: with `Any`, the zeros of the result
+# could not be read
+function _imagtype(::Type{T}) where {T}
+    Tim = promote_op(imag, T)
+    return Tim === Any ? T : Tim
+end
 function imag(A::UnitLowerTriangular)
     L = LowerTriangular(A.data)
-    Lim = similar(L, real(eltype(L))) # must be mutable to set diagonals to zero
+    Lim = similar(L, _imagtype(eltype(L))) # must be mutable to set diagonals to zero
     Lim .= imag.(L)
     for i in axes(Lim,1)
         Lim[i,i] = zero(Lim[i,i])
@@ -184,7 +190,7 @@ function imag(A::UnitLowerTriangular)
 end
 function imag(A::UnitUpperTriangular)
     U = UpperTriangular(A.data)
-    Uim = similar(U, real(eltype(U))) # must be mutable to set diagonals to zero
+    Uim = similar(U, _imagtype(eltype(U))) # must be mutable to set diagonals to zero
     Uim .= imag.(U)
     for i in axes(Uim,1)
         Uim[i,i] = zero(Uim[i,i])

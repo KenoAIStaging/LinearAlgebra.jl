@@ -49,6 +49,16 @@ end
     end
 end
 
+@testset "imag of unit triangular matrices with abstract or matrix eltype" begin
+    B = [1 2im; 3im 4]
+    # inference finds no type for the `imag` of an `AbstractMatrix`
+    for A in (Number[1 2+1.5im; 3+2.5im 1], fill(B, 2, 2),
+              fill!(Matrix{AbstractMatrix{Complex{Int}}}(undef, 2, 2), B))
+        @test imag(UnitUpperTriangular(A)) == triu(imag.(A), 1)
+        @test imag(UnitLowerTriangular(A)) == tril(imag.(A), -1)
+    end
+end
+
 @testset "Matrix square root" begin
     Atn = UpperTriangular([-1 1 2; 0 -2 2; 0 0 -3])
     Atp = UpperTriangular([1 1 2; 0 2 2; 0 0 3])
