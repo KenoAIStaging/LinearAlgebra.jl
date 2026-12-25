@@ -1397,6 +1397,17 @@ end
     @test_throws msg LinearAlgebra.fillband!(Hermitian(A), 2im, -3, 3)
     msg = "lower and upper bands must be equal in magnitude and opposite in sign, got l=0, u=1"
     @test_throws msg LinearAlgebra.fillband!(Symmetric(A), 2, 0, 1)
+    @testset "SymTridiagonal parent" begin
+        for T in (Symmetric, Hermitian), uplo in (:U, :L)
+            S = T(SymTridiagonal([1.0, 2.0, 3.0], [4.0, 5.0]), uplo)
+            LinearAlgebra.fillband!(S, 2, -1, 1)
+            @test S == [2 2 0; 2 2 2; 0 2 2]
+            @test_throws "nonzero value" fill!(S, 1)
+            @test iszero(fill!(S, 0))
+            S2 = T(SymTridiagonal([1.0, 2.0], [3.0]), uplo)
+            @test LinearAlgebra.fillstored!(S2, 4) == fill(4, 2, 2)
+        end
+    end
 end
 
 @testset "sym_uplo" begin

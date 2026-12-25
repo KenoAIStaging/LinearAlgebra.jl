@@ -452,6 +452,7 @@ function fillstored!(A::HermOrSym{T}, x) where T
     applytri(A -> fillstored!(A, xT), A)
     return A
 end
+fillstored!(A::HermOrSym{<:Any,<:SymTridiagonal}, x) = fillband!(A, convert(eltype(A), x), 1-size(A,1), size(A,2)-1)
 
 function fillband!(A::HermOrSym, x, l, u)
     if isa(A, Hermitian)
@@ -460,11 +461,16 @@ function fillband!(A::HermOrSym, x, l, u)
         issymmetric(x) || throw(ArgumentError("cannot fill Symmetric matrix with an asymmetric value"))
     end
     l == -u || throw(ArgumentError(lazy"lower and upper bands must be equal in magnitude and opposite in sign, got l=$(l), u=$(u)"))
+    _fillsymband!(A, x, l, u)
+    return A
+end
+function _fillsymband!(A::HermOrSym, x, l, u)
     lp = A.uplo == 'U' ? 0 : l
     up = A.uplo == 'U' ? u : 0
     applytri(A -> fillband!(A, x, lp, up), A)
-    return A
 end
+# the off-diagonal bands of a SymTridiagonal share their storage, so they can only be filled together
+_fillsymband!(A::HermOrSym{<:Any,<:SymTridiagonal}, x, l, u) = fillband!(A.data, x, l, u)
 
 Base.isreal(A::HermOrSym{<:Real}) = true
 function Base.isreal(A::HermOrSym)
