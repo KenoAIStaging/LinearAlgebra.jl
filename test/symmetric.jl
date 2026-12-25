@@ -808,6 +808,19 @@ end
         @test fill!(A, 2) == fill(2, 2, 2)
         @test A.data == (uplo === :U ? [2 2; 1.0+im 2] : [2 1.0+im; 2 2])
     end
+    @testset "structured parents" begin
+        for T in (Symmetric, Hermitian), uplo in (:U, :L)
+            D = T(Diagonal([2.0, 3.0]), uplo)
+            @test_throws ArgumentError fill!(D, 1)
+            @test_throws ArgumentError D .= 1
+            @test D == Diagonal([2, 3])
+
+            UT = uplo === :U ? UnitUpperTriangular : UnitLowerTriangular
+            U = T(UT([1.0 5.0; 5.0 1.0]), uplo)
+            @test_throws ArgumentError fill!(U, 2)
+            @test U == [1 5; 5 1]
+        end
+    end
 end
 
 @testset "#25625 recursive transposition" begin

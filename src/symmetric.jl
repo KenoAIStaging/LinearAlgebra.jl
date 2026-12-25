@@ -441,7 +441,8 @@ end
 end
 
 # fill[stored]!
-fill!(A::HermOrSym, x) = fillstored!(A, x)
+# unlike fillstored!, fillband! throws if the parent can't hold x in the whole triangle
+fill!(A::HermOrSym, x) = fillband!(A, convert(eltype(A), x), 1-size(A,1), size(A,2)-1)
 function fillstored!(A::HermOrSym{T}, x) where T
     xT = convert(T, x)
     if isa(A, Hermitian)
