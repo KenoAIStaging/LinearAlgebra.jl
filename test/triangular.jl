@@ -1076,6 +1076,29 @@ end
     end
 end
 
+@testset "negation and imag of partly initialized unit triangular" begin
+    for T in (UnitUpperTriangular, UnitLowerTriangular)
+        isupper = T == UnitUpperTriangular
+        M = Matrix{Complex{BigFloat}}(undef,2,2)
+        M[1+!isupper, 1+isupper] = 3 + 4im
+        U = T(M)
+        C = Matrix(U)
+        @test -U == -C
+        @test imag(U) == imag(C)
+    end
+end
+
+@testset "negation of unit triangular with abstract eltype" begin
+    for S in (Real, AbstractFloat), T in (UnitUpperTriangular, UnitLowerTriangular)
+        P = S[1.0 2.0; 2.5f0 1.0]
+        for A in (P, view(P, [1,2], :)) # strided and non-strided
+            U = T(A)
+            @test eltype(-U) == S
+            @test -U == -Matrix(U)
+        end
+    end
+end
+
 @testset "indexing checks" begin
     P = [1 2; 3 4]
     @testset "getindex" begin

@@ -173,21 +173,38 @@ imag(A::UpperTriangular) = UpperTriangular(imag(A.data))
 imag(A::LowerTriangular) = LowerTriangular(imag(A.data))
 imag(A::UpperTriangular{<:Any,<:StridedMaybeAdjOrTransMat}) = imag.(A)
 imag(A::LowerTriangular{<:Any,<:StridedMaybeAdjOrTransMat}) = imag.(A)
+# Apply `f` only to the elements of `A.data` that `A` uses, as the others may be uninitialized
+function _map_offdiag!(f::F, dest::LowerTriangular, A::UnitLowerTriangular) where {F}
+    for j in axes(A.data,2)
+        for i in (j + 1):lastindex(A.data,1)
+            @inbounds dest.data[i,j] = f(A.data[i,j])
+        end
+    end
+    return dest
+end
+function _map_offdiag!(f::F, dest::UpperTriangular, A::UnitUpperTriangular) where {F}
+    for j in axes(A.data,2)
+        for i in firstindex(A.data,1):(j - 1)
+            @inbounds dest.data[i,j] = f(A.data[i,j])
+        end
+    end
+    return dest
+end
 function imag(A::UnitLowerTriangular)
     L = LowerTriangular(A.data)
     Lim = similar(L, real(eltype(L))) # must be mutable to set diagonals to zero
-    Lim .= imag.(L)
+    _map_offdiag!(imag, Lim, A)
     for i in axes(Lim,1)
-        Lim[i,i] = zero(Lim[i,i])
+        Lim[i,i] = imag(diagzero(L, i, i))
     end
     return Lim
 end
 function imag(A::UnitUpperTriangular)
     U = UpperTriangular(A.data)
     Uim = similar(U, real(eltype(U))) # must be mutable to set diagonals to zero
-    Uim .= imag.(U)
+    _map_offdiag!(imag, Uim, A)
     for i in axes(Uim,1)
-        Uim[i,i] = zero(Uim[i,i])
+        Uim[i,i] = imag(diagzero(U, i, i))
     end
     return Uim
 end
@@ -566,9 +583,15 @@ diag(A::Union{UnitLowerTriangular, UnitUpperTriangular}) = fill(oneunit(eltype(A
 # Unary operations
 -(A::LowerTriangular) = LowerTriangular(-A.data)
 -(A::UpperTriangular) = UpperTriangular(-A.data)
+# Only use another element type if the negated values need it, as for `Bool`. For an abstract
+# type, `promote_op` may return one without a `zero`, like `Any`.
+function _negtype(::Type{T}) where {T}
+    Tneg = promote_op(-, T)
+    return (Tneg <: T || Tneg === Any) ? T : Tneg
+end
 function -(A::UnitLowerTriangular)
     Adata = A.data
-    Anew = similar(Adata, promote_op(-, eltype(Adata))) # must be mutable, even if Adata is not
+    Anew = similar(Adata, _negtype(eltype(Adata))) # must be mutable, even if Adata is not
     @. Anew = -Adata
     for i in axes(A, 1)
         Anew[i, i] = -A[i, i]
@@ -577,7 +600,7 @@ function -(A::UnitLowerTriangular)
 end
 function -(A::UnitUpperTriangular)
     Adata = A.data
-    Anew = similar(Adata, promote_op(-, eltype(Adata))) # must be mutable, even if Adata is not
+    Anew = similar(Adata, _negtype(eltype(Adata))) # must be mutable, even if Adata is not
     @. Anew = -Adata
     for i in axes(A, 1)
         Anew[i, i] = -A[i, i]
@@ -585,9 +608,19 @@ function -(A::UnitUpperTriangular)
     UpperTriangular(Anew)
 end
 
-# use broadcasting if the parents are strided, where we loop only over the triangular part
-for TM in (:LowerTriangular, :UpperTriangular)
-    @eval -(A::$TM{<:Any, <:StridedMaybeAdjOrTransMat}) = broadcast(-, A)
+# for strided parents, we loop only over the triangular part
+for (t, unitt) in ((:LowerTriangular, :UnitLowerTriangular), (:UpperTriangular, :UnitUpperTriangular))
+    @eval begin
+        -(A::$t{<:Any, <:StridedMaybeAdjOrTransMat}) = broadcast(-, A)
+        function -(A::$unitt{<:Any, <:StridedMaybeAdjOrTransMat})
+            Anew = similar($t(A.data), _negtype(eltype(A)))
+            _map_offdiag!(-, Anew, A)
+            for i in axes(A, 1)
+                Anew[i, i] = -A[i, i]
+            end
+            return Anew
+        end
+    end
 end
 
 tr(A::UpperOrLowerTriangular) = tr(A.data)
