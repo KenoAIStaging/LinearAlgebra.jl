@@ -1089,12 +1089,20 @@ end
 -(A::UpperOrLowerTriangular, B::UpperOrLowerTriangular) = full(A) - full(B)
 -(A::AbstractTriangular, B::AbstractTriangular) = copyto!(similar(parent(A), size(A)), A) - copyto!(similar(parent(B), size(B)), B)
 
+# The destination `C` of an operation on elements of the types `S` and `T`, or one with an abstract
+# number type in place of `Any`. That is what `promote_op` usually returns for abstract number types,
+# but it has no `zero` for the structural zeros of a triangular matrix.
+_dest_with_zero(C, S::Type, T::Type) = C
+for N in (:Real, :Number, :(Union{Missing,Real}), :(Union{Missing,Number}))
+    @eval _dest_with_zero(C::AbstractMatrix{Any}, ::Type{<:$N}, ::Type{<:$N}) = similar(C, $N)
+end
+
 function kron(A::UpperTriangular{T,<:StridedMaybeAdjOrTransMat}, B::UpperTriangular{S,<:StridedMaybeAdjOrTransMat}) where {T,S}
-    C = UpperTriangular(Matrix{promote_op(*, T, S)}(undef, _kronsize(A, B)))
+    C = _dest_with_zero(UpperTriangular(Matrix{promote_op(*, T, S)}(undef, _kronsize(A, B))), T, S)
     return kron!(C, A, B)
 end
 function kron(A::LowerTriangular{T,<:StridedMaybeAdjOrTransMat}, B::LowerTriangular{S,<:StridedMaybeAdjOrTransMat}) where {T,S}
-    C = LowerTriangular(Matrix{promote_op(*, T, S)}(undef, _kronsize(A, B)))
+    C = _dest_with_zero(LowerTriangular(Matrix{promote_op(*, T, S)}(undef, _kronsize(A, B))), T, S)
     return kron!(C, A, B)
 end
 
@@ -1469,7 +1477,7 @@ for (t, unitt) in ((UpperTriangular, UnitUpperTriangular),
         (*)(A::$t, x::Number) = $t(A.data*x)
         function (*)(A::$tstrided, x::Number)
             eltype_dest = promote_op(*, eltype(A), typeof(x))
-            dest = $t(similar(parent(A), eltype_dest))
+            dest = _dest_with_zero($t(similar(parent(A), eltype_dest)), eltype(A), typeof(x))
             _triscale!(dest, x, A, MulAddMul())
         end
 
@@ -1481,7 +1489,7 @@ for (t, unitt) in ((UpperTriangular, UnitUpperTriangular),
         (*)(x::Number, A::$t) = $t(x*A.data)
         function (*)(x::Number, A::$tstrided)
             eltype_dest = promote_op(*, typeof(x), eltype(A))
-            dest = $t(similar(parent(A), eltype_dest))
+            dest = _dest_with_zero($t(similar(parent(A), eltype_dest)), typeof(x), eltype(A))
             _triscale!(dest, x, A, MulAddMul())
         end
 
@@ -1493,7 +1501,7 @@ for (t, unitt) in ((UpperTriangular, UnitUpperTriangular),
         (/)(A::$t, x::Number) = $t(A.data/x)
         function (/)(A::$tstrided, x::Number)
             eltype_dest = promote_op(/, eltype(A), typeof(x))
-            dest = $t(similar(parent(A), eltype_dest))
+            dest = _dest_with_zero($t(similar(parent(A), eltype_dest)), eltype(A), typeof(x))
             _trirdiv!(dest, A,  x)
         end
 
@@ -1505,7 +1513,7 @@ for (t, unitt) in ((UpperTriangular, UnitUpperTriangular),
         (\)(x::Number, A::$t) = $t(x\A.data)
         function (\)(x::Number, A::$tstrided)
             eltype_dest = promote_op(\, typeof(x), eltype(A))
-            dest = $t(similar(parent(A), eltype_dest))
+            dest = _dest_with_zero($t(similar(parent(A), eltype_dest)), typeof(x), eltype(A))
             _trildiv!(dest, x, A)
         end
 
@@ -1806,13 +1814,19 @@ matop_dest(::typeof(\), A::UnitUpperOrUnitLowerTriangular, B) =
 
 matop_dest(::typeof(/), A, B::UnitUpperOrUnitLowerTriangular) =
     similar(A, _inner_type_promotion(/, eltype(A), eltype(B)), size(A))
+
+# `matop_dest` for results that are triangular if `A` and `B` are both upper or both lower triangular
+_tri_dest(op, A, B) = matop_dest(op, A, B)
+for T in (:UpperOrUnitUpperTriangular, :LowerOrUnitLowerTriangular)
+    @eval _tri_dest(op, A::$T, B::$T) = _dest_with_zero(matop_dest(op, A, B), eltype(A), eltype(B))
+end
 ## The general promotion methods
 function mul(A::UpperOrLowerTriangular, B::AbstractMatrix)
     require_one_based_indexing(B)
     if size(A, 2) != size(B, 1)
         throw(DimensionMismatch(lazy"second dimension of left hand side A, $(size(A, 2)), and first dimension of right hand side B, $(size(B, 1)), must be equal"))
     end
-    C = matop_dest(*, A, B)
+    C = _tri_dest(*, A, B)
     Ap = (eltype(C) <: BlasFloat && parent(A) isa StridedMatrix) ? convert(AbstractArray{eltype(C)}, A) : A
     mul!(C, Ap, B)
     postop_proc(*, C, Ap, B)
@@ -1833,7 +1847,7 @@ mul(A::UpperOrLowerTriangular, B::UpperOrLowerTriangular) =
 for mat in (:AbstractVector, :AbstractMatrix)
     @eval function \(A::UpperOrLowerTriangular, B::$mat)
         require_one_based_indexing(B)
-        C = matop_dest(\, A, B)
+        C = _tri_dest(\, A, B)
         # promote eltype of A in case BLAS becomes accessible
         Ap = (eltype(C) <: BlasFloat && parent(A) isa StridedMatrix) ? convert(AbstractArray{eltype(C)}, A) : A
         ldiv!(C, Ap, B)
@@ -1841,7 +1855,7 @@ for mat in (:AbstractVector, :AbstractMatrix)
     end
     @eval function /(A::$mat, B::UpperOrLowerTriangular)
         require_one_based_indexing(A)
-        C = matop_dest(/, A, B)
+        C = _tri_dest(/, A, B)
         # promote eltype of B in case BLAS becomes accessible
         Bp = (eltype(C) <: BlasFloat && parent(B) isa StridedMatrix) ? convert(AbstractArray{eltype(C)}, B) : B
         _rdiv!(C, A, Bp)

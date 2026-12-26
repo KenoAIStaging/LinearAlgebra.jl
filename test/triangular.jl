@@ -592,6 +592,31 @@ end
     end
 end
 
+@testset "triangular results for abstract eltypes" begin
+    for (T, N) in ((Real, Real), (Union{Missing,Number}, Union{Missing,Number}),
+                   (@static COMPREHENSIVE ? ((AbstractFloat, Real), (Number, Number), (Union{Missing,Real}, Union{Missing,Real})) : ())...)
+        P = T[1.0 2.0; 2.5f0 4.0]
+        for A in (LowerTriangular(P), UpperTriangular(P), UnitLowerTriangular(P), UnitUpperTriangular(P))
+            M = Matrix{Float64}(A)
+            for (B, MB) in ((A * 2, M * 2), (2 * A, 2 * M), (A / 2, M / 2), (2 \ A, 2 \ M),
+                            (A * A, M * M), (A / A, M / M), (A \ A, M \ M))
+                @test eltype(B) == N
+                @test B == MB
+            end
+        end
+        for A in (LowerTriangular(P), UpperTriangular(P))
+            K = kron(A, A)
+            @test eltype(K) == N
+            @test K == kron(Matrix(A), Matrix(A))
+        end
+    end
+    # scaling a symmetric or Hermitian matrix scales a triangular matrix
+    for A in (Symmetric(Real[1 2; 2.5 1]), Hermitian(Number[1 2im; 2.5 1], :L))
+        @test 2 * A == A * 2 == 2 * Matrix(A)
+        @test A / 2 == Matrix(A) / 2
+    end
+end
+
 @testset "copyto! tests" begin
     @testset "copyto! with aliasing (#39460)" begin
         M = Matrix(reshape(1:36, 6, 6))
