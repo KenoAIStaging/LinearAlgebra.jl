@@ -187,7 +187,7 @@ end
 
 @testset "gelsy!, gelsd!: B is not overwritten (#434, #980)" begin
     @testset for elty in (Float32, Float64, ComplexF32, ComplexF64), (m, n) in ((6, 4), (4, 6), (5, 5))
-        A = rand(elty, m, n)
+        A = rand(elty, m, n) + 5I(max(m, n))[1:m, 1:n] # diagonally dominant, so that it is well-conditioned
         for B in (rand(elty, m), rand(elty, m, 3)), f! in (LAPACK.gelsy!, LAPACK.gelsd!)
             Bc = copy(B)
             X, r = f!(copy(A), B)
@@ -215,7 +215,7 @@ end
     @testset for elty in (Float32, Float64, ComplexF32, ComplexF64), (m, n) in ((6, 4), (4, 6), (5, 5))
         relty = real(elty)
         rtol = sqrt(eps(relty))
-        A = rand(elty, m, n)
+        A = rand(elty, m, n) + 5I(max(m, n))[1:m, 1:n] # diagonally dominant, so that it is well-conditioned
         cplx = elty <: Complex
         for B in (rand(elty, m), rand(elty, m, 3))
             X0 = A \ B
